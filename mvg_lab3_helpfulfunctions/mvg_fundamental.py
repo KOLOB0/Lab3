@@ -22,7 +22,7 @@ def enforce_rank2(F):
     S[-1] = 0.0
     return U @ np.diag(S) @ Vt
 
-def eight_point_fundamental(pts1, pts2, normalize=True):
+def eight_point_fundamental(pts1, pts2, normalize=True, make_rank2 = True):
     """
     Compute the fundamental matrix using the (normalized) 8-point algorithm.
     Inputs
@@ -55,7 +55,8 @@ def eight_point_fundamental(pts1, pts2, normalize=True):
     F_n = Vt[-1].reshape(3, 3)
 
     # Enforce rank-2
-    F_n = enforce_rank2(F_n)
+    if make_rank2:
+        F_n = enforce_rank2(F_n)
 
     # Denormalize
     F = T2.T @ F_n @ T1

@@ -1,0 +1,47 @@
+<div id="svd-flat">
+  <style>
+    #svd-flat {display:grid;gap:calc(var(--font-size-base) * 1);color:var(--foreground)}
+    #svd-flat .planes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:calc(var(--font-size-base) * 1)}
+    #svd-flat svg {width:100%;height:250px;display:block;overflow:visible}
+    #svd-flat .plane {min-width:0}
+    #svd-flat .axis {stroke:var(--border);stroke-width:1}
+    #svd-flat .outline {stroke:var(--muted-foreground);stroke-width:1;fill:none}
+    #svd-flat .vector {stroke:var(--viz-series-1);stroke-width:3;fill:none}
+    #svd-flat text {fill:var(--foreground)}
+    @media(max-width:500px){#svd-flat .planes{grid-template-columns:1fr}}
+  </style>
+  <h3>A matrix that doubles x and erases y</h3>
+  <div class="viz-controls">
+    <label class="form-label" for="svd-angle">Input direction: <span id="svd-degrees" class="tabular-nums">90°</span></label>
+    <input class="form-range" id="svd-angle" type="range" min="0" max="180" value="90" step="1">
+  </div>
+  <div class="planes">
+    <div class="plane"><div>Input vector</div><svg id="svd-in" role="img" aria-label="Unit input vector on a circle, with adjustable angle"></svg></div>
+    <div class="plane"><div>Output after multiplying by A</div><svg id="svd-out" role="img" aria-label="Output vector lies on the x axis; a vertical input becomes zero"></svg></div>
+  </div>
+  <div id="svd-status" class="tabular-nums" aria-live="polite"></div>
+</div>
+<script>
+(() => {
+ const root=document.getElementById('svd-flat');
+ const slider=root.querySelector('#svd-angle');
+ const input=root.querySelector('#svd-in');
+ const output=root.querySelector('#svd-out');
+ function draw(svg,x,y,isInput){
+   const w=svg.getBoundingClientRect().width || 300, h=250,cx=w/2,cy=125,s=Math.min((w-74)/4.7,44);
+   svg.setAttribute('viewBox',`0 0 ${w} ${h}`);
+   const px=cx+s*x,py=cy-s*y;
+   let shape=isInput?`<circle class="outline" cx="${cx}" cy="${cy}" r="${s}"/>`:`<line class="outline" x1="${cx-2*s}" y1="${cy}" x2="${cx+2*s}" y2="${cy}"/>`;
+   let arrow=Math.hypot(x,y)<1e-8?`<circle cx="${cx}" cy="${cy}" r="6" fill="var(--viz-series-1)"/>`:`<line class="vector" x1="${cx}" y1="${cy}" x2="${px}" y2="${py}"/><circle cx="${px}" cy="${py}" r="4" fill="var(--viz-series-1)"/>`;
+   svg.innerHTML=`<line class="axis" x1="18" y1="${cy}" x2="${w-18}" y2="${cy}"/><line class="axis" x1="${cx}" y1="25" x2="${cx}" y2="225"/><text x="${w-20}" y="${cy+20}" text-anchor="end">x</text><text x="${cx+10}" y="30">y</text>${shape}${arrow}<text x="${cx}" y="240" text-anchor="middle">(${x.toFixed(2)}, ${y.toFixed(2)})</text>`;
+ }
+ function update(){
+   const deg=Number(slider.value),a=deg*Math.PI/180;
+   let x=Math.cos(a),y=Math.sin(a);if(Math.abs(x)<1e-10)x=0;if(Math.abs(y)<1e-10)y=0;
+   root.querySelector('#svd-degrees').textContent=deg+'°';
+   draw(input,x,y,true);draw(output,2*x,0,false);
+   root.querySelector('#svd-status').textContent=deg===90?'Vertical input → zero output: the erased direction.':`Output length: ${Math.abs(2*x).toFixed(2)}`;
+ }
+ slider.addEventListener('input',update);new ResizeObserver(update).observe(root.querySelector('.planes'));update();
+})();
+</script>
