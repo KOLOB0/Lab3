@@ -101,11 +101,36 @@ def main():
         points1 = cam1_p2d + rng.normal(loc=0.0, scale=sigma, size=cam1_p2d.shape)
         points2 = cam2_p2d + rng.normal(loc=0.0, scale=sigma, size=cam2_p2d.shape)
 
-        # estimating the Fundamental matrix
-        F_estimated = mvg_fundamental.eight_point_fundamental(points1, points2, normalize=False, make_rank2=False)
-        F_rank2     = mvg_fundamental.enforce_rank2(F_estimated)
+        methods = [
+            ("Without normalization, without rank constraint", False, False),
+            ("Without normalization, with rank-2 constraint", False, True),
+        ]
 
-        for label, F_current in [("Without rank constraint", F_estimated),("With rank-2 constraint", F_rank2),]:
+        # Step 13: compare normalization for the ±2-pixel noise case
+        if noise_limit == 2:
+            methods += [
+                ("With normalization, without rank constraint", True, False),
+                ("With normalization, with rank-2 constraint", True, True),
+            ]
+
+            cond_raw = normalize_condition(
+                points1, points2, normalize=False
+            )
+            cond_norm = normalize_condition(
+                points1, points2, normalize=True
+            )
+
+            print("\nStep 13 — data matrix condition numbers:")
+            print(f"Without normalization: {cond_raw:.3e}")
+            print(f"With normalization:    {cond_norm:.3e}")
+
+        for label, normalize, make_rank2 in methods:
+            F_current = mvg_fundamental.eight_point_fundamental(
+                points1,
+                points2,
+                normalize=normalize,
+                make_rank2=make_rank2,
+            )
 
             difference = np.sum(np.abs(F / F[2, 2] - F_current / F_current[2, 2]))
             print(f"Noise ±{noise_limit}, {label}: difference = {difference}")
@@ -147,8 +172,142 @@ def main():
             margins = (ax1.get_xlim(), ax2.get_xlim())
             show_epipolar_lines(ax1, ax2, c1, c2, margins, color='b')
 
+    # Step 14: repeat the ±2-pixel experiment 100 times
+    n_trials = 100
+    rng14 = np.random.default_rng(20)
+    sigma = 2 / 1.96
+
+    methods14 = [
+        ("Without normalization", False),
+        ("With normalization", True),
+    ]
+
+    # Shape: (trial, image, coordinate)
+    epipoles = {
+        normalize: np.full((n_trials, 2, 2), np.nan)
+        for _, normalize in methods14
+    }
+
+    differences = {
+        normalize: np.zeros(n_trials)
+        for _, normalize in methods14
+    }
+
+    true_epipoles = get_epipoles(F)
+    F_reference = F / F[2, 2]
+
+    for trial in range(n_trials):
+        # Start from clean projections every time.
+        points1 = cam1_p2d + rng14.normal(
+            0, sigma, size=cam1_p2d.shape
+        )
+        points2 = cam2_p2d + rng14.normal(
+            0, sigma, size=cam2_p2d.shape
+        )
+
+        # Both methods receive the same noisy correspondences.
+        for label, normalize in methods14:
+            F_trial = mvg_fundamental.eight_point_fundamental(
+                points1,
+                points2,
+                normalize=normalize,
+                make_rank2=True,
+            )
+
+            epipoles[normalize][trial] = get_epipoles(F_trial)
+
+            differences[normalize][trial] = np.sum(
+                np.abs(
+                    F_reference - F_trial / F_trial[2, 2]
+                )
+            )
+
+    # One scatter plot for each image.
+    fig, axes = plt.subplots(1, 2, figsize=(13, 5))
+
+    for image, ax in enumerate(axes):
+        for label, normalize in methods14:
+            locations = epipoles[normalize][:, image, :]
+
+            ax.scatter(
+                locations[:, 0],
+                locations[:, 1],
+                s=25,
+                alpha=0.6,
+                label=label,
+            )
+
+        ax.scatter(
+            true_epipoles[image, 0],
+            true_epipoles[image, 1],
+            marker="x",
+            color="black",
+            s=120,
+            linewidths=2,
+            label="Analytical epipole",
+        )
+
+        ax.set_title(f"Image {image + 1}: 100 epipole estimates")
+        ax.set_xlabel("u (pixels)")
+        ax.set_ylabel("v (pixels)")
+        ax.invert_yaxis()
+        ax.set_aspect("equal", adjustable="datalim")
+        ax.grid(True)
+        ax.legend()
+
+    fig.tight_layout()
+
+    # Numerical summary to support your discussion.
+    for label, normalize in methods14:
+        errors = np.linalg.norm(
+            epipoles[normalize] - true_epipoles,
+            axis=2,
+        )
+
+        print(f"\nStep 14 — {label}")
+        print(f"Mean F difference:   {differences[normalize].mean():.6f}")
+        print(f"Median F difference: {np.median(differences[normalize]):.6f}")
+        print(
+            "Median epipole error in pixels, images 1 and 2:",
+            np.nanmedian(errors, axis=0),
+        )
+
     plt.show()
 
+
+
+# for step 13, adding normalization
+def normalize_condition(points1, points2, normalize=False):
+    if normalize:
+        _, x1 = mvg_fundamental.normalize_points(points1)
+        _, x2 = mvg_fundamental.normalize_points(points2)
+        points1 = x1[:2]
+        points2 = x2[:2]
+
+    u1, v1 = points1
+    u2, v2 = points2
+
+    A = np.column_stack([
+        u2 * u1, u2 * v1, u2,
+        v2 * u1, v2 * v1, v2,
+        u1, v1, np.ones_like(u1),
+    ])
+
+    return np.linalg.cond(A)
+
+def get_epipoles(F):
+    U, _, Vt = np.linalg.svd(F)
+
+    # Image 1: F @ e1 = 0
+    # Image 2: F.T @ e2 = 0
+    e = np.stack([Vt[-1], U[:, -1]])
+
+    # Convert to pixel coordinates; epipoles at infinity remain NaN
+    result = np.full((2, 2), np.nan)
+    finite = np.abs(e[:, 2]) > 1e-12
+    result[finite] = e[finite, :2] / e[finite, 2, None]
+
+    return result
 
 if __name__ == "__main__":
     main()
